@@ -34,49 +34,20 @@ document.documentElement.classList.add('bar-theme-light');
 <link rel="icon" type="image/png" sizes="192x192" href="https://simon1234-tech.github.io/Sch-tzenverein/logo.png">
 <link rel="apple-touch-icon" sizes="180x180" href="https://simon1234-tech.github.io/Sch-tzenverein/logo.png">
 <link rel="apple-touch-icon" href="https://simon1234-tech.github.io/Sch-tzenverein/logo.png">
-<link rel="manifest" id="app-web-manifest" href="data:application/manifest+json;charset=utf-8,%7B%22name%22%3A%22KB%20%26%20SV%20Gaschurn-Partenen%22%2C%22short_name%22%3A%22KB%20%26%20SV%20App%22%2C%22start_url%22%3A%22https%3A%2F%2Fsimon1234-tech.github.io%2FSch-tzenverein%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23f1f5f9%22%2C%22theme_color%22%3A%22%237f1d1d%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22https%3A%2F%2Fsimon1234-tech.github.io%2FSch-tzenverein%2Flogo.png%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%20maskable%22%7D%2C%7B%22src%22%3A%22https%3A%2F%2Fsimon1234-tech.github.io%2FSch-tzenverein%2Flogo.png%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%20maskable%22%7D%5D%7D">
-<script>
-(function () {
-try {
-var manifestData = {
-name: 'KB & SV Gaschurn-Partenen',
-short_name: 'KB & SV App',
-start_url: window.location.href,
-display: 'standalone',
-background_color: '#f1f5f9',
-theme_color: '#7f1d1d',
-icons: [
-{
-src: 'https://simon1234-tech.github.io/Sch-tzenverein/logo.png',
-sizes: '192x192',
-type: 'image/png',
-purpose: 'any maskable'
-},
-{
-src: 'https://simon1234-tech.github.io/Sch-tzenverein/logo.png',
-sizes: '512x512',
-type: 'image/png',
-purpose: 'any maskable'
-}
-]
-};
-var blob = new Blob([JSON.stringify(manifestData)], { type: 'application/manifest+json' });
-var manifestUrl = URL.createObjectURL(blob);
-var link = document.getElementById('app-web-manifest');
-if (link) {
-link.setAttribute('href', manifestUrl);
-}
-} catch (e) {}
-})();
-</script>
+<link rel="manifest" href="./manifest.json">
 <link rel="preload" as="image" href="vereinslogo.png" fetchpriority="high">
 <script>
 /* =====================================================================
- * JHV-VORFÜHR-DEMO (100 % ISOLIERTER IN-MEMORY-MODUS)
- * Keine Verbindung zu Firebase, OneSignal, Cloudflare Workers oder Live-Daten.
- * Ein Neuladen der Seite setzt sämtliche Änderungen sauber auf den Startzustand zurück.
+ * DEMO-VERSION sv-gaschurn-demo (100 % ISOLIERTER localStorage-MODUS)
+ * Präfix: sv_demo_ · Keinerlei Verbindung zu echten Firebase-Projekten
+ * oder Push-Diensten. Alle Änderungen bleiben ausschließlich lokal.
  * ===================================================================== */
+const SV_DEMO_PREFIX = 'sv_demo_';
+const SV_DEMO_DB_KEY = SV_DEMO_PREFIX + 'db_v1';
+const SV_DEMO_PIN = '1234';
 window.__JHV_DEMO_MODE = true;
+window.__SV_DEMO_MODE = true;
+window.__SV_DEMO_PREFIX = SV_DEMO_PREFIX;
 window.__jhvDemoRole = 'bar_admin'; // 'member' | 'waiter' | 'bar_admin'
 window.__oneSignalReady = false;
 window.__oneSignalInitError = null;
@@ -98,11 +69,11 @@ window.OneSignal = {
 };
 
 (function initJhvInMemoryBackend() {
-  const DEMO_MEMBER_NAME = 'Simon Schweighofer';
+  const DEMO_MEMBER_NAME = 'Max Mustermann';
   const DEMO_ADMIN_USER = {
-    uid: 'demo-simon-uid',
+    uid: 'demo-max-uid',
     email: 'admin+simon@kb-sv-gaschurn.at',
-    displayName: 'Simon',
+    displayName: 'Max Mustermann',
     isAnonymous: false,
     emailVerified: true,
     getIdToken: async () => 'demo-token-offline',
@@ -283,9 +254,81 @@ window.OneSignal = {
   }
 
   let autoIdCounter = 100;
+  let _persistDisabledDuringSeed = false;
   const store = Object.create(null); // colName -> Map(docId -> obj)
   const colListeners = Object.create(null); // colName -> Set(fn)
   const docListeners = Object.create(null); // colName/docId -> Set(fn)
+
+  function serializeForDemoStorage(v) {
+    if (v === null || v === undefined) return v;
+    if (v instanceof DemoTimestamp) return { __svDemoTs: [v.seconds, v.nanoseconds] };
+    if (v instanceof Date) return { __svDemoTs: [Math.floor(v.getTime() / 1000), (v.getTime() % 1000) * 1e6] };
+    if (Array.isArray(v)) return v.map(serializeForDemoStorage);
+    if (typeof v === 'object') {
+      const out = {};
+      for (const k of Object.keys(v)) {
+        out[k] = serializeForDemoStorage(v[k]);
+      }
+      return out;
+    }
+    return v;
+  }
+
+  function deserializeFromDemoStorage(v) {
+    if (v === null || v === undefined) return v;
+    if (Array.isArray(v)) return v.map(deserializeFromDemoStorage);
+    if (typeof v === 'object') {
+      if (Array.isArray(v.__svDemoTs) && v.__svDemoTs.length === 2) {
+        return new DemoTimestamp(v.__svDemoTs[0], v.__svDemoTs[1]);
+      }
+      const out = {};
+      for (const k of Object.keys(v)) {
+        out[k] = deserializeFromDemoStorage(v[k]);
+      }
+      return out;
+    }
+    return v;
+  }
+
+  function persistDemoStore() {
+    if (_persistDisabledDuringSeed) return;
+    try {
+      const serialized = {};
+      for (const colName of Object.keys(store)) {
+        const colObj = {};
+        store[colName].forEach((val, key) => {
+          colObj[key] = serializeForDemoStorage(val);
+        });
+        serialized[colName] = colObj;
+      }
+      localStorage.setItem(SV_DEMO_DB_KEY, JSON.stringify(serialized));
+      localStorage.setItem(SV_DEMO_PREFIX + 'updated_at', String(Date.now()));
+    } catch (e) {}
+  }
+
+  function loadPersistedDemoStore() {
+    try {
+      const raw = localStorage.getItem(SV_DEMO_DB_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return false;
+      const colNames = Object.keys(parsed);
+      if (colNames.length === 0) return false;
+      for (const k of Object.keys(store)) delete store[k];
+      for (const colName of colNames) {
+        const colObj = parsed[colName];
+        if (!colObj || typeof colObj !== 'object') continue;
+        const map = new Map();
+        for (const docId of Object.keys(colObj)) {
+          map.set(docId, deserializeFromDemoStorage(colObj[docId]));
+        }
+        store[colName] = map;
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
 
   function getColMap(colName) {
     if (!store[colName]) store[colName] = new Map();
@@ -344,6 +387,7 @@ window.OneSignal = {
   }
 
   function notifyCollection(colName, docId) {
+    persistDemoStore();
     if (docId !== undefined) {
       const dKey = colName + '/' + docId;
       const dSet = docListeners[dKey];
@@ -574,531 +618,602 @@ window.OneSignal = {
     getColMap(colName).set(docId, cloneVal(data));
   }
 
-  // --- SEED: Members (15 active incl. Board, Bar, Waiter, Weapon Wardens) ---
-  const activeMembers = [
-    'Simon Schweighofer',
-    'Heimo Stocker',
-    'Karin Stocker',
-    'Sabrina Kinzl',
-    'Andreas Mangeng',
-    'Christian Bitschnau',
-    'Markus Tschofen',
-    'Thomas Wachter',
-    'Martin Rudigier',
-    'Stefan Vallaster',
-    'Daniel Battlogg',
-    'Michael Fritz',
-    'Julia Dönz',
-    'Petra Pfeifer',
-    'Lukas Ganahl'
-  ];
-  const passiveMembers = [
-    'Franz Zudrell',
-    'Johann Salzgeber',
-    'Ernst Mangeng',
-    'Rosa Rudigier'
-  ];
-  seedDoc('settings', 'members', {
-    active: activeMembers,
-    activeMembers: activeMembers,
-    passive: passiveMembers,
-    barMembers: [
-      'Simon Schweighofer',
-      'Heimo Stocker',
-      'Karin Stocker',
-      'Sabrina Kinzl',
-      'Andreas Mangeng',
-      'Christian Bitschnau',
-      'Markus Tschofen',
-      'Julia Dönz'
-    ],
-    waiterMembers: [
-      'Simon Schweighofer',
-      'Karin Stocker',
-      'Sabrina Kinzl',
-      'Julia Dönz',
-      'Petra Pfeifer',
-      'Lukas Ganahl'
-    ],
-    weaponMembers: [
-      'Simon Schweighofer',
-      'Heimo Stocker',
-      'Thomas Wachter',
-      'Martin Rudigier'
-    ],
-    weaponWardens: [
-      'Simon Schweighofer',
-      'Heimo Stocker',
-      'Thomas Wachter',
-      'Martin Rudigier'
-    ],
-    adminMembers: [
-      'Simon Schweighofer',
-      'Heimo Stocker',
-      'Karin Stocker',
-      'Sabrina Kinzl'
-    ],
-    bar_waiter_override: false,
-    updatedAt: tsDaysAgo(1, 0)
-  });
+  function seedAllSvDemoData() {
+    for (const k of Object.keys(store)) delete store[k];
+    _persistDisabledDuringSeed = true;
 
-  // --- SEED: Flat Inventory (exact schema of v3.0.36!) ---
-  seedDoc('settings', 'inventory', {
-    hauswuerste: 28,
-    wienerle: 22,
-    bier: 64,
-    limo: 36,
-    lastUpdatedAt: fmtAT(offsetDate(0)) + ', 17:45 Uhr',
-    lastUpdatedBy: 'Simon Schweighofer',
-    updatedAt: tsDaysAgo(0, -2),
-    updatedBy: 'Simon Schweighofer'
-  });
+    // --- SEED: 15 Demo-Mitglieder (Max Mustermann, Erika Musterfrau & unverfängliche Beispiel-Namen) ---
+    const activeMembers = [
+      'Max Mustermann',
+      'Erika Musterfrau',
+      'Lukas Beispiel',
+      'Anna Demo',
+      'Thomas Test',
+      'Sabine Muster',
+      'Michael Probe',
+      'Julia Beispiel',
+      'Martin Tester',
+      'Petra Demo',
+      'Stefan Muster',
+      'Christian Probe',
+      'Daniel Beispiel',
+      'Markus Test',
+      'Karin Muster'
+    ];
+    const passiveMembers = [
+      'Franz Beispiel',
+      'Johann Muster',
+      'Ernst Probe',
+      'Rosa Test'
+    ];
+    seedDoc('settings', 'members', {
+      active: activeMembers,
+      activeMembers: activeMembers,
+      passive: passiveMembers,
+      barMembers: [
+        'Max Mustermann',
+        'Erika Musterfrau',
+        'Lukas Beispiel',
+        'Anna Demo',
+        'Thomas Test',
+        'Sabine Muster',
+        'Michael Probe',
+        'Julia Beispiel'
+      ],
+      waiterMembers: [
+        'Max Mustermann',
+        'Erika Musterfrau',
+        'Anna Demo',
+        'Julia Beispiel',
+        'Petra Demo',
+        'Lukas Beispiel'
+      ],
+      weaponMembers: [
+        'Max Mustermann',
+        'Erika Musterfrau',
+        'Thomas Test',
+        'Martin Tester'
+      ],
+      weaponWardens: [
+        'Max Mustermann',
+        'Erika Musterfrau',
+        'Thomas Test',
+        'Martin Tester'
+      ],
+      adminMembers: [
+        'Max Mustermann',
+        'Erika Musterfrau',
+        'Anna Demo',
+        'Lukas Beispiel'
+      ],
+      bar_waiter_override: false,
+      updatedAt: tsDaysAgo(1, 0)
+    });
 
-  // --- SEED: App Settings ---
-  seedDoc('settings', 'access', {
-    clubPinHash: 'demo_pin_hash_disabled_in_offline_mode',
-    updatedAt: tsDaysAgo(30, 0)
-  });
-  seedDoc('settings', 'banner', {
-    active: true,
-    text: 'Willkommen zur JHV-Live-Vorführung! Alle Eingaben bleiben zu 100 % lokal in dieser Demo.',
-    updatedAt: tsDaysAgo(0, -1),
-    updatedBy: 'Simon Schweighofer'
-  });
-  seedDoc('settings', 'bar_pauschale', { enabled: false, updatedAt: tsDaysAgo(5, 0) });
-  seedDoc('settings', 'bar_event_tab', { enabled: false, eventName: '', updatedAt: tsDaysAgo(5, 0) });
-  seedDoc('settings', 'chat_lock', { locked: false, updatedAt: tsDaysAgo(5, 0) });
-  seedDoc('settings', 'onesignal', { appId: 'DEMO-OFFLINE', restApiKey: '' });
-  seedDoc('settings', 'push', { appId: 'DEMO-OFFLINE', restApiKey: '' });
-  seedDoc('settings', 'auto_duty_reminder', { enabled: false });
-  seedDoc('settings', 'pinned_chat', {
-    messageId: 'chat_1',
-    text: 'JHV-Vorführung: Probiert gerne alle Tabs aus – Schankbuch, 3D-Raumplan, Waffenbuch & Dienstplan laufen 100 % lokal!',
-    sender: 'Simon Schweighofer',
-    pinnedBy: 'Simon Schweighofer',
-    pinnedAt: tsDaysAgo(0, -3)
-  });
+    // --- SEED: Flat Inventory (exact schema of v3.0.36!) ---
+    seedDoc('settings', 'inventory', {
+      hauswuerste: 28,
+      wienerle: 22,
+      bier: 64,
+      limo: 36,
+      lastUpdatedAt: fmtAT(offsetDate(0)) + ', 17:45 Uhr',
+      lastUpdatedBy: 'Max Mustermann',
+      updatedAt: tsDaysAgo(0, -2),
+      updatedBy: 'Max Mustermann'
+    });
 
-  // --- SEED: 3 News Articles with Likes ---
-  seedDoc('news', 'news_1', {
-    title: 'Jahreshauptversammlung & Ausblick auf die neue Saison',
-    text: 'Herzlichen Dank an alle Kameradinnen und Kameraden für die großartige Unterstützung im vergangenen Vereinsjahr! Im Anschluss an den offiziellen Teil laden wir herzlich zu Hauswürsten, Wienerle und einem gemütlichen Beisammensein im Schützenhaus ein.',
-    author: 'Simon Schweighofer',
-    date: fmtAT(offsetDate(0)),
-    likes: ['Simon Schweighofer', 'Heimo Stocker', 'Karin Stocker', 'Sabrina Kinzl', 'Andreas Mangeng', 'Thomas Wachter'],
-    createdAt: tsDaysAgo(0, -4)
-  });
-  seedDoc('news', 'news_2', {
-    title: 'Neuer 3D-Stubenplan & Kellner-Bestellmodus ab sofort aktiv',
-    text: 'Ab sofort können unsere Bedienungen direkt über den interaktiven 3D-Raumplan Bestellungen an die Schank senden. Die Theke erhält sofort den 4-Ton-Gong und ein übersichtliches Bestell-Popup inklusive Tischnummer und Notiz.',
-    author: 'Karin Stocker',
-    date: fmtAT(offsetDate(-3)),
-    likes: ['Simon Schweighofer', 'Karin Stocker', 'Julia Dönz', 'Petra Pfeifer', 'Lukas Ganahl'],
-    createdAt: tsDaysAgo(3, 0)
-  });
-  seedDoc('news', 'news_3', {
-    title: 'Sicherheitshinweis: Digitales Waffenbuch mit Tresor-Scan',
-    text: 'Bei jeder Entnahme und Rückgabe der Salutwaffen (Kat. C) wird der Tresor-QR-Code direkt mit der App gescannt. Das unterschriebene PDF-Protokoll wird automatisch im Waffenbuch archiviert.',
-    author: 'Heimo Stocker',
-    date: fmtAT(offsetDate(-9)),
-    likes: ['Simon Schweighofer', 'Heimo Stocker', 'Thomas Wachter', 'Martin Rudigier'],
-    createdAt: tsDaysAgo(9, 0)
-  });
+    // --- SEED: App Settings ---
+    seedDoc('settings', 'access', {
+      clubPinHash: 'demo_pin_1234_local_only',
+      demoPin: SV_DEMO_PIN,
+      updatedAt: tsDaysAgo(30, 0)
+    });
+    seedDoc('settings', 'banner', {
+      active: true,
+      text: 'Willkommen in der Demo-Version! Alle Eingaben bleiben zu 100 % lokal auf diesem Gerät (Demo-Code: 1234).',
+      updatedAt: tsDaysAgo(0, -1),
+      updatedBy: 'Max Mustermann'
+    });
+    seedDoc('settings', 'bar_pauschale', { enabled: false, updatedAt: tsDaysAgo(5, 0) });
+    seedDoc('settings', 'bar_event_tab', { enabled: false, eventName: '', updatedAt: tsDaysAgo(5, 0) });
+    seedDoc('settings', 'chat_lock', { locked: false, updatedAt: tsDaysAgo(5, 0) });
+    seedDoc('settings', 'onesignal', { appId: 'DEMO-OFFLINE', restApiKey: '' });
+    seedDoc('settings', 'push', { appId: 'DEMO-OFFLINE', restApiKey: '' });
+    seedDoc('settings', 'auto_duty_reminder', { enabled: false });
+    seedDoc('settings', 'pinned_chat', {
+      messageId: 'chat_1',
+      text: 'Demo-Vorführung: Probiert gerne alle Tabs aus – Schankbuch, 3D-Raumplan, Waffenbuch & Dienstplan speichern nur lokal (sv_demo_).',
+      sender: 'Max Mustermann',
+      pinnedBy: 'Max Mustermann',
+      pinnedAt: tsDaysAgo(0, -3)
+    });
 
-  // --- SEED: Events (4 upcoming + 1 past with realistic votes) ---
-  const dEv1 = offsetDate(5);
-  const dEv2 = offsetDate(14);
-  const dEv3 = offsetDate(26);
-  const dEv4 = offsetDate(42);
-  const dEvPast = offsetDate(-12);
-  seedDoc('events', 'ev_1', {
-    title: 'Schießabend & gemütlicher Hock',
-    date: fmtAT(dEv1),
-    dateIso: fmtISO(dEv1),
-    time: '19:00',
-    location: 'Schützenhaus Gaschurn',
-    desc: 'Offener Trainingsabend für alle Mitglieder, Gäste willkommen. Bewirtung durch Team 1.',
-    votes: {
-      'Simon Schweighofer': 'Dabei',
-      'Heimo Stocker': 'Dabei',
-      'Karin Stocker': 'Dabei',
-      'Andreas Mangeng': 'Dabei',
-      'Thomas Wachter': 'Dabei',
-      'Sabrina Kinzl': 'maybe',
-      'Markus Tschofen': 'maybe',
-      'Stefan Vallaster': 'absage'
-    },
-    createdAt: tsDaysAgo(10, 0)
-  });
-  seedDoc('events', 'ev_2', {
-    title: 'Ausrückung Frühjahrskonzert Partenen',
-    date: fmtAT(dEv2),
-    dateIso: fmtISO(dEv2),
-    time: '18:30',
-    location: 'Dorfplatz Partenen',
-    desc: 'Treffpunkt 18:00 Uhr beim Schützenhaus in Tracht. Salutkommando unter Leitung von Heimo Stocker.',
-    votes: {
-      'Simon Schweighofer': 'Dabei',
-      'Heimo Stocker': 'Dabei',
-      'Thomas Wachter': 'Dabei',
-      'Martin Rudigier': 'Dabei',
-      'Christian Bitschnau': 'Dabei',
-      'Daniel Battlogg': 'maybe',
-      'Petra Pfeifer': 'absage'
-    },
-    createdAt: tsDaysAgo(8, 0)
-  });
-  seedDoc('events', 'ev_3', {
-    title: 'Montafoner Gästeschießen',
-    date: fmtAT(dEv3),
-    dateIso: fmtISO(dEv3),
-    time: '17:00',
-    location: 'Schießstand Gaschurn',
-    desc: 'Traditionelles Vergleichsschießen mit den Nachbarvereinen inkl. Siegerehrung und Bewirtung.',
-    votes: {
-      'Simon Schweighofer': 'Dabei',
-      'Karin Stocker': 'Dabei',
-      'Julia Dönz': 'Dabei',
-      'Lukas Ganahl': 'Dabei',
-      'Michael Fritz': 'maybe'
-    },
-    createdAt: tsDaysAgo(5, 0)
-  });
-  seedDoc('events', 'ev_4', {
-    title: 'Frühjahrsputz & Standwartung',
-    date: fmtAT(dEv4),
-    dateIso: fmtISO(dEv4),
-    time: '09:00',
-    location: 'Schützenhaus Gaschurn',
-    desc: 'Gemeinsame Reinigung von Stube, Schank und Luftgewehrstand. Jause wird gestellt.',
-    votes: {
-      'Simon Schweighofer': 'Dabei',
-      'Heimo Stocker': 'Dabei',
-      'Andreas Mangeng': 'maybe'
-    },
-    createdAt: tsDaysAgo(2, 0)
-  });
-  seedDoc('events', 'ev_past', {
-    title: 'Kameradschaftsabend Winterabschluss',
-    date: fmtAT(dEvPast),
-    dateIso: fmtISO(dEvPast),
-    time: '19:30',
-    location: 'Schützenhaus Gaschurn',
-    desc: 'Schöner Saisonabschluss mit 24 Teilnehmern.',
-    votes: {
-      'Simon Schweighofer': 'Dabei',
-      'Heimo Stocker': 'Dabei',
-      'Karin Stocker': 'Dabei',
-      'Sabrina Kinzl': 'Dabei',
-      'Markus Tschofen': 'Dabei'
-    },
-    createdAt: tsDaysAgo(30, 0)
-  });
+    // --- SEED: 3 News Articles with Likes ---
+    seedDoc('news', 'news_1', {
+      title: 'Jahreshauptversammlung & Ausblick auf die neue Saison (Beispiel)',
+      text: 'Herzlichen Dank an alle Mitglieder für die tolle Unterstützung im vergangenen Demo-Vereinsjahr! Im Anschluss laden wir herzlich zu Hauswürsten, Wienerle und einem gemütlichen Beisammensein im Schützenhaus ein.',
+      author: 'Max Mustermann',
+      date: fmtAT(offsetDate(0)),
+      likes: ['Max Mustermann', 'Erika Musterfrau', 'Lukas Beispiel', 'Anna Demo', 'Thomas Test', 'Sabine Muster'],
+      createdAt: tsDaysAgo(0, -4)
+    });
+    seedDoc('news', 'news_2', {
+      title: 'Neuer 3D-Stubenplan & Kellner-Bestellmodus ab sofort aktiv',
+      text: 'Ab sofort können Bedienungen direkt über den interaktiven 3D-Raumplan Bestellungen an die Schank senden. Die Theke erhält sofort den 4-Ton-Gong und ein übersichtliches Bestell-Popup inklusive Tischnummer und Notiz.',
+      author: 'Erika Musterfrau',
+      date: fmtAT(offsetDate(-3)),
+      likes: ['Max Mustermann', 'Erika Musterfrau', 'Julia Beispiel', 'Petra Demo', 'Lukas Beispiel'],
+      createdAt: tsDaysAgo(3, 0)
+    });
+    seedDoc('news', 'news_3', {
+      title: 'Sicherheitshinweis: Digitales Waffenbuch mit Tresor-Scan (Demo)',
+      text: 'Bei jeder Entnahme und Rückgabe der Salutwaffen (Kat. C) wird der Tresor-QR-Code direkt mit der App gescannt. In dieser Demo lässt sich der Scan bequem per Button simulieren.',
+      author: 'Erika Musterfrau',
+      date: fmtAT(offsetDate(-9)),
+      likes: ['Max Mustermann', 'Erika Musterfrau', 'Thomas Test', 'Martin Tester'],
+      createdAt: tsDaysAgo(9, 0)
+    });
 
-  // --- SEED: Colored 5-Team Duty Plan (Team 1 = Simon Schweighofer!) + 1 Past Archived ---
-  const dpPast = offsetDate(-7);
-  const dp1 = offsetDate(2);
-  const dp2 = offsetDate(9);
-  const dp3 = offsetDate(16);
-  const dp4 = offsetDate(23);
-  const dp5 = offsetDate(30);
-  seedDoc('duty_plan', 'dp_past', {
-    dateStr: fmtAT(dpPast),
-    date: fmtISO(dpPast),
-    team: 'Team 5',
-    names: 'Lukas Ganahl, Petra Pfeifer',
-    members: ['Lukas Ganahl', 'Petra Pfeifer'],
-    startTime: '19:00',
-    time: '19:00 – 21:00 Uhr',
-    status: 'done',
-    createdAt: tsDaysAgo(25, 0)
-  });
-  seedDoc('duty_plan', 'dp_1', {
-    dateStr: fmtAT(dp1),
-    date: fmtISO(dp1),
-    team: 'Team 1',
-    names: 'Simon Schweighofer, Karin Stocker, Andreas Mangeng',
-    members: ['Simon Schweighofer', 'Karin Stocker', 'Andreas Mangeng'],
-    startTime: '19:00',
-    time: '19:00 – 21:00 Uhr',
-    status: 'open',
-    createdAt: tsDaysAgo(14, 0)
-  });
-  seedDoc('duty_plan', 'dp_2', {
-    dateStr: fmtAT(dp2),
-    date: fmtISO(dp2),
-    team: 'Team 2',
-    names: 'Heimo Stocker, Sabrina Kinzl',
-    members: ['Heimo Stocker', 'Sabrina Kinzl'],
-    startTime: '19:00',
-    time: '19:00 – 21:00 Uhr',
-    status: 'open',
-    createdAt: tsDaysAgo(13, 0)
-  });
-  seedDoc('duty_plan', 'dp_3', {
-    dateStr: fmtAT(dp3),
-    date: fmtISO(dp3),
-    team: 'Team 3',
-    names: 'Christian Bitschnau, Markus Tschofen',
-    members: ['Christian Bitschnau', 'Markus Tschofen'],
-    startTime: '19:00',
-    time: '19:00 – 21:00 Uhr',
-    status: 'open',
-    createdAt: tsDaysAgo(12, 0)
-  });
-  seedDoc('duty_plan', 'dp_4', {
-    dateStr: fmtAT(dp4),
-    date: fmtISO(dp4),
-    team: 'Team 4',
-    names: 'Thomas Wachter, Martin Rudigier',
-    members: ['Thomas Wachter', 'Martin Rudigier'],
-    startTime: '19:00',
-    time: '19:00 – 21:00 Uhr',
-    status: 'open',
-    createdAt: tsDaysAgo(11, 0)
-  });
-  seedDoc('duty_plan', 'dp_5', {
-    dateStr: fmtAT(dp5),
-    date: fmtISO(dp5),
-    team: 'Team 5',
-    names: 'Julia Dönz, Stefan Vallaster, Daniel Battlogg',
-    members: ['Julia Dönz', 'Stefan Vallaster', 'Daniel Battlogg'],
-    startTime: '19:00',
-    time: '19:00 – 21:00 Uhr',
-    status: 'open',
-    createdAt: tsDaysAgo(10, 0)
-  });
+    // --- SEED: Events (4 upcoming + 1 past with realistic votes) ---
+    const dEv1 = offsetDate(5);
+    const dEv2 = offsetDate(14);
+    const dEv3 = offsetDate(26);
+    const dEv4 = offsetDate(42);
+    const dEvPast = offsetDate(-12);
+    seedDoc('events', 'ev_1', {
+      title: 'Schießabend & gemütlicher Hock',
+      date: fmtAT(dEv1),
+      dateIso: fmtISO(dEv1),
+      time: '19:00',
+      location: 'Schützenhaus (Demo)',
+      desc: 'Offener Trainingsabend für alle Mitglieder, Gäste willkommen. Bewirtung durch Team 1.',
+      votes: {
+        'Max Mustermann': 'Dabei',
+        'Erika Musterfrau': 'Dabei',
+        'Lukas Beispiel': 'Dabei',
+        'Anna Demo': 'Dabei',
+        'Thomas Test': 'Dabei',
+        'Sabine Muster': 'maybe',
+        'Markus Test': 'maybe',
+        'Stefan Muster': 'absage'
+      },
+      createdAt: tsDaysAgo(10, 0)
+    });
+    seedDoc('events', 'ev_2', {
+      title: 'Ausrückung Frühjahrskonzert (Beispiel)',
+      date: fmtAT(dEv2),
+      dateIso: fmtISO(dEv2),
+      time: '18:30',
+      location: 'Dorfplatz (Beispiel)',
+      desc: 'Treffpunkt 18:00 Uhr beim Schützenhaus in Tracht. Salutkommando unter Leitung von Erika Musterfrau.',
+      votes: {
+        'Max Mustermann': 'Dabei',
+        'Erika Musterfrau': 'Dabei',
+        'Thomas Test': 'Dabei',
+        'Martin Tester': 'Dabei',
+        'Christian Probe': 'Dabei',
+        'Daniel Beispiel': 'maybe',
+        'Petra Demo': 'absage'
+      },
+      createdAt: tsDaysAgo(8, 0)
+    });
+    seedDoc('events', 'ev_3', {
+      title: 'Gästeschießen (Demo-Termin)',
+      date: fmtAT(dEv3),
+      dateIso: fmtISO(dEv3),
+      time: '17:00',
+      location: 'Schießstand (Demo)',
+      desc: 'Traditionelles Vergleichsschießen mit Nachbarvereinen inkl. Siegerehrung und Bewirtung.',
+      votes: {
+        'Max Mustermann': 'Dabei',
+        'Erika Musterfrau': 'Dabei',
+        'Julia Beispiel': 'Dabei',
+        'Lukas Beispiel': 'Dabei',
+        'Michael Probe': 'maybe'
+      },
+      createdAt: tsDaysAgo(5, 0)
+    });
+    seedDoc('events', 'ev_4', {
+      title: 'Frühjahrsputz & Standwartung',
+      date: fmtAT(dEv4),
+      dateIso: fmtISO(dEv4),
+      time: '09:00',
+      location: 'Schützenhaus (Demo)',
+      desc: 'Gemeinsame Reinigung von Stube, Schank und Luftgewehrstand. Jause wird gestellt.',
+      votes: {
+        'Max Mustermann': 'Dabei',
+        'Erika Musterfrau': 'Dabei',
+        'Lukas Beispiel': 'maybe'
+      },
+      createdAt: tsDaysAgo(2, 0)
+    });
+    seedDoc('events', 'ev_past', {
+      title: 'Kameradschaftsabend Winterabschluss',
+      date: fmtAT(dEvPast),
+      dateIso: fmtISO(dEvPast),
+      time: '19:30',
+      location: 'Schützenhaus (Demo)',
+      desc: 'Schöner Saisonabschluss mit 24 Teilnehmern (Demo-Eintrag).',
+      votes: {
+        'Max Mustermann': 'Dabei',
+        'Erika Musterfrau': 'Dabei',
+        'Lukas Beispiel': 'Dabei',
+        'Anna Demo': 'Dabei',
+        'Markus Test': 'Dabei'
+      },
+      createdAt: tsDaysAgo(30, 0)
+    });
 
-  // --- SEED: 2 Open Tabs on Tisch 2 and Tisch 5 (matching 3D Raumplan!) ---
-  seedDoc('open_tabs', 'tab_tisch_2', {
-    name: 'Tisch 2',
-    openedBy: 'Karin Stocker',
-    servedBy: 'Karin Stocker',
-    cashier: 'Simon Schweighofer',
-    counts: { bier: 3, hauswuerste: 2 },
-    total: 25.50,
-    isDefaultBar: false,
-    createdAt: tsDaysAgo(0, -1),
-    updatedAt: tsDaysAgo(0, -1)
-  });
-  seedDoc('open_tabs', 'tab_tisch_5', {
-    name: 'Tisch 5',
-    openedBy: 'Julia Dönz',
-    servedBy: 'Julia Dönz',
-    cashier: 'Simon Schweighofer',
-    counts: { aperol_spritz: 2, radler: 1, wienerle: 1 },
-    total: 26.50,
-    isDefaultBar: false,
-    createdAt: tsDaysAgo(0, -1),
-    updatedAt: tsDaysAgo(0, 0)
-  });
+    // --- SEED: Colored 5-Team Duty Plan (Team 1 = Max Mustermann!) + 1 Past Archived ---
+    const dpPast = offsetDate(-7);
+    const dp1 = offsetDate(2);
+    const dp2 = offsetDate(9);
+    const dp3 = offsetDate(16);
+    const dp4 = offsetDate(23);
+    const dp5 = offsetDate(30);
+    seedDoc('duty_plan', 'dp_past', {
+      dateStr: fmtAT(dpPast),
+      date: fmtISO(dpPast),
+      team: 'Team 5',
+      names: 'Lukas Beispiel, Petra Demo',
+      members: ['Lukas Beispiel', 'Petra Demo'],
+      startTime: '19:00',
+      time: '19:00 – 21:00 Uhr',
+      status: 'done',
+      createdAt: tsDaysAgo(25, 0)
+    });
+    seedDoc('duty_plan', 'dp_1', {
+      dateStr: fmtAT(dp1),
+      date: fmtISO(dp1),
+      team: 'Team 1',
+      names: 'Max Mustermann, Erika Musterfrau, Lukas Beispiel',
+      members: ['Max Mustermann', 'Erika Musterfrau', 'Lukas Beispiel'],
+      startTime: '19:00',
+      time: '19:00 – 21:00 Uhr',
+      status: 'open',
+      createdAt: tsDaysAgo(14, 0)
+    });
+    seedDoc('duty_plan', 'dp_2', {
+      dateStr: fmtAT(dp2),
+      date: fmtISO(dp2),
+      team: 'Team 2',
+      names: 'Anna Demo, Sabine Muster',
+      members: ['Anna Demo', 'Sabine Muster'],
+      startTime: '19:00',
+      time: '19:00 – 21:00 Uhr',
+      status: 'open',
+      createdAt: tsDaysAgo(13, 0)
+    });
+    seedDoc('duty_plan', 'dp_3', {
+      dateStr: fmtAT(dp3),
+      date: fmtISO(dp3),
+      team: 'Team 3',
+      names: 'Christian Probe, Markus Test',
+      members: ['Christian Probe', 'Markus Test'],
+      startTime: '19:00',
+      time: '19:00 – 21:00 Uhr',
+      status: 'open',
+      createdAt: tsDaysAgo(12, 0)
+    });
+    seedDoc('duty_plan', 'dp_4', {
+      dateStr: fmtAT(dp4),
+      date: fmtISO(dp4),
+      team: 'Team 4',
+      names: 'Thomas Test, Martin Tester',
+      members: ['Thomas Test', 'Martin Tester'],
+      startTime: '19:00',
+      time: '19:00 – 21:00 Uhr',
+      status: 'open',
+      createdAt: tsDaysAgo(11, 0)
+    });
+    seedDoc('duty_plan', 'dp_5', {
+      dateStr: fmtAT(dp5),
+      date: fmtISO(dp5),
+      team: 'Team 5',
+      names: 'Julia Beispiel, Stefan Muster, Daniel Beispiel',
+      members: ['Julia Beispiel', 'Stefan Muster', 'Daniel Beispiel'],
+      startTime: '19:00',
+      time: '19:00 – 21:00 Uhr',
+      status: 'open',
+      createdAt: tsDaysAgo(10, 0)
+    });
 
-  // --- SEED: 1 Open Bar Order on Tisch 5 ---
-  seedDoc('bar_orders', 'order_demo_1', {
-    table: 'Tisch 5',
-    eventTabName: '',
-    items: [
-      { id: 'aperol_spritz', label: 'Aperol Spritz', qty: 1, price: 8.00, sum: 8.00 },
-      { id: 'radler', label: 'Radler 0,33 l', qty: 1, price: 3.50, sum: 3.50 }
-    ],
-    total: 11.50,
-    note: 'Bitte Aperol mit viel Eis',
-    waiterName: 'Julia Dönz',
-    time: pad2(new Date().getHours()) + ':' + pad2(Math.max(0, new Date().getMinutes() - 3)) + ' Uhr',
-    status: 'open',
-    isPaymentRequest: false,
-    createdAtMs: Date.now() - 180000,
-    createdAt: tsDaysAgo(0, 0)
-  });
+    // --- SEED: 2 Open Tabs on Tisch 2 and Tisch 5 (matching 3D Raumplan!) ---
+    seedDoc('open_tabs', 'tab_tisch_2', {
+      name: 'Tisch 2',
+      openedBy: 'Erika Musterfrau',
+      servedBy: 'Erika Musterfrau',
+      cashier: 'Max Mustermann',
+      counts: { bier: 3, hauswuerste: 2 },
+      total: 25.50,
+      isDefaultBar: false,
+      createdAt: tsDaysAgo(0, -1),
+      updatedAt: tsDaysAgo(0, -1)
+    });
+    seedDoc('open_tabs', 'tab_tisch_5', {
+      name: 'Tisch 5',
+      openedBy: 'Julia Beispiel',
+      servedBy: 'Julia Beispiel',
+      cashier: 'Max Mustermann',
+      counts: { aperol_spritz: 2, radler: 1, wienerle: 1 },
+      total: 26.50,
+      isDefaultBar: false,
+      createdAt: tsDaysAgo(0, -1),
+      updatedAt: tsDaysAgo(0, 0)
+    });
 
-  // --- SEED: Cash Sales (Today & Yesterday) ---
-  seedDoc('cash_sales', 'cs_1', {
-    date: fmtAT(offsetDate(0)),
-    time: '18:20 Uhr',
-    guestName: 'Tisch 1 (Stammtisch)',
-    bookedBy: 'Simon Schweighofer',
-    openedBy: 'Simon Schweighofer',
-    servedBy: 'Simon Schweighofer',
-    cashier: 'Simon Schweighofer',
-    items: [
-      { id: 'bier', label: 'Bier 0,33 l', qty: 4, price: 3.50, sum: 14.00 },
-      { id: 'hauswuerste', label: 'Paar Hauswürste', qty: 2, price: 7.50, sum: 15.00 }
-    ],
-    total: 29.00,
-    tipAmount: 1.00,
-    type: 'bar',
-    createdAt: tsDaysAgo(0, -1)
-  });
-  seedDoc('cash_sales', 'cs_2', {
-    date: fmtAT(offsetDate(0)),
-    time: '19:05 Uhr',
-    guestName: 'Direktabrechnung / Bar',
-    bookedBy: 'Karin Stocker',
-    openedBy: 'Karin Stocker',
-    servedBy: 'Karin Stocker',
-    cashier: 'Karin Stocker',
-    items: [
-      { id: 'luftgewehr', label: 'Luftgewehrschießen (Erwachsene)', qty: 2, price: 8.00, sum: 16.00 },
-      { id: 'limo', label: 'Limo 0,3 l', qty: 2, price: 3.00, sum: 6.00 },
-      { id: 'kaffee', label: 'Kaffee', qty: 2, price: 3.00, sum: 6.00 }
-    ],
-    total: 28.00,
-    tipAmount: 2.00,
-    type: 'bar',
-    createdAt: tsDaysAgo(0, 0)
-  });
-  seedDoc('cash_sales', 'cs_3', {
-    date: fmtAT(offsetDate(-1)),
-    time: '20:40 Uhr',
-    guestName: 'Tisch 3 (Gastschützen)',
-    bookedBy: 'Heimo Stocker',
-    openedBy: 'Heimo Stocker',
-    servedBy: 'Sabrina Kinzl',
-    cashier: 'Heimo Stocker',
-    items: [
-      { id: 'wein4', label: 'Wein 1/4 l', qty: 3, price: 4.00, sum: 12.00 },
-      { id: 'mineral', label: 'Mineral 1/4 l', qty: 2, price: 2.50, sum: 5.00 },
-      { id: 'schnaps', label: 'Schnaps 2 cl', qty: 4, price: 3.50, sum: 14.00 }
-    ],
-    total: 31.00,
-    tipAmount: 4.00,
-    type: 'bar',
-    createdAt: tsDaysAgo(1, 0)
-  });
+    // --- SEED: 1 Open Bar Order on Tisch 5 ---
+    seedDoc('bar_orders', 'order_demo_1', {
+      table: 'Tisch 5',
+      eventTabName: '',
+      items: [
+        { id: 'aperol_spritz', label: 'Aperol Spritz', qty: 1, price: 8.00, sum: 8.00 },
+        { id: 'radler', label: 'Radler 0,33 l', qty: 1, price: 3.50, sum: 3.50 }
+      ],
+      total: 11.50,
+      note: 'Bitte Aperol mit viel Eis',
+      waiterName: 'Julia Beispiel',
+      time: pad2(new Date().getHours()) + ':' + pad2(Math.max(0, new Date().getMinutes() - 3)) + ' Uhr',
+      status: 'open',
+      isPaymentRequest: false,
+      createdAtMs: Date.now() - 180000,
+      createdAt: tsDaysAgo(0, 0)
+    });
 
-  // --- SEED: 2 Firmen-Rechnungen (1 open, 1 paid with tip & green Bezahlt stamp) ---
-  seedDoc('tally_billings', 'inv_1', {
-    invoiceNum: 'RE-DEMO-2026-01',
-    date: fmtAT(offsetDate(-2)),
-    recipientName: 'Montafoner Bergbahnen GmbH',
-    recipientAttn: 'z.Hd. Team Betriebsausflug',
-    recipientAddress: 'Dorfstraße 14',
-    recipientZipCity: '6793 Gaschurn',
-    customerEmail: 'buero@beispiel-montafon.at',
-    bookedBy: 'Simon Schweighofer',
-    openedBy: 'Simon Schweighofer',
-    servedBy: 'Karin Stocker',
-    cashier: 'Simon Schweighofer',
-    items: [
-      { id: 'luftgewehr', label: 'Luftgewehrschießen (Erwachsene)', qty: 12, price: 8.00, sum: 96.00 },
-      { id: 'bier', label: 'Bier 0,33 l', qty: 18, price: 3.50, sum: 63.00 },
-      { id: 'hauswuerste', label: 'Paar Hauswürste', qty: 8, price: 7.50, sum: 60.00 }
-    ],
-    tipAmount: 0,
-    total: 219.00,
-    type: 'rechnung',
-    paid: false,
-    paidDate: '',
-    paidMarkedBy: '',
-    createdAt: tsDaysAgo(2, 0)
-  });
-  seedDoc('tally_billings', 'inv_2', {
-    invoiceNum: 'RE-DEMO-2026-02',
-    date: fmtAT(offsetDate(-8)),
-    recipientName: 'Holzbau Silvretta e.U.',
-    recipientAttn: 'GF Markus Muster',
-    recipientAddress: 'Silvrettastraße 22',
-    recipientZipCity: '6794 Partenen',
-    customerEmail: 'office@beispiel-holzbau.at',
-    bookedBy: 'Karin Stocker',
-    openedBy: 'Karin Stocker',
-    servedBy: 'Sabrina Kinzl',
-    cashier: 'Karin Stocker',
-    items: [
-      { id: 'sekt_flasche', label: 'Sekt 0,75 l (Flasche)', qty: 2, price: 25.00, sum: 50.00 },
-      { id: 'wienerle', label: 'Paar Wienerle', qty: 10, price: 7.00, sum: 70.00 },
-      { id: 'limo', label: 'Limo 0,3 l', qty: 10, price: 3.00, sum: 30.00 }
-    ],
-    tipAmount: 10.00,
-    total: 150.00,
-    type: 'rechnung',
-    paid: true,
-    paidDate: fmtAT(offsetDate(-5)),
-    paidMarkedBy: 'Simon Schweighofer',
-    signedAt: fmtAT(offsetDate(-8)) + ', 21:15 Uhr',
-    createdAt: tsDaysAgo(8, 0)
-  });
+    // --- SEED: Cash Sales (Today & Yesterday) ---
+    seedDoc('cash_sales', 'cs_1', {
+      date: fmtAT(offsetDate(0)),
+      time: '18:20 Uhr',
+      guestName: 'Tisch 1 (Stammtisch)',
+      bookedBy: 'Max Mustermann',
+      openedBy: 'Max Mustermann',
+      servedBy: 'Max Mustermann',
+      cashier: 'Max Mustermann',
+      items: [
+        { id: 'bier', label: 'Bier 0,33 l', qty: 4, price: 3.50, sum: 14.00 },
+        { id: 'hauswuerste', label: 'Paar Hauswürste', qty: 2, price: 7.50, sum: 15.00 }
+      ],
+      total: 29.00,
+      tipAmount: 1.00,
+      type: 'bar',
+      createdAt: tsDaysAgo(0, -1)
+    });
+    seedDoc('cash_sales', 'cs_2', {
+      date: fmtAT(offsetDate(0)),
+      time: '19:05 Uhr',
+      guestName: 'Direktabrechnung / Bar',
+      bookedBy: 'Erika Musterfrau',
+      openedBy: 'Erika Musterfrau',
+      servedBy: 'Erika Musterfrau',
+      cashier: 'Erika Musterfrau',
+      items: [
+        { id: 'luftgewehr', label: 'Luftgewehrschießen (Erwachsene)', qty: 2, price: 8.00, sum: 16.00 },
+        { id: 'limo', label: 'Limo 0,3 l', qty: 2, price: 3.00, sum: 6.00 },
+        { id: 'kaffee', label: 'Kaffee', qty: 2, price: 3.00, sum: 6.00 }
+      ],
+      total: 28.00,
+      tipAmount: 2.00,
+      type: 'bar',
+      createdAt: tsDaysAgo(0, 0)
+    });
+    seedDoc('cash_sales', 'cs_3', {
+      date: fmtAT(offsetDate(-1)),
+      time: '20:40 Uhr',
+      guestName: 'Tisch 3 (Gastschützen)',
+      bookedBy: 'Erika Musterfrau',
+      openedBy: 'Erika Musterfrau',
+      servedBy: 'Anna Demo',
+      cashier: 'Erika Musterfrau',
+      items: [
+        { id: 'wein4', label: 'Wein 1/4 l', qty: 3, price: 4.00, sum: 12.00 },
+        { id: 'mineral', label: 'Mineral 1/4 l', qty: 2, price: 2.50, sum: 5.00 },
+        { id: 'schnaps', label: 'Schnaps 2 cl', qty: 4, price: 3.50, sum: 14.00 }
+      ],
+      total: 31.00,
+      tipAmount: 4.00,
+      type: 'bar',
+      createdAt: tsDaysAgo(1, 0)
+    });
 
-  // --- SEED: 3 Salutwaffen Kat. C + 1 historic weapon_log ---
-  seedDoc('weapons', 'W1', { code: 'W1', label: 'W1 – Salutgewehr K98', serial: 'DEMO-8841', category: 'Kat. C', location: 'Tresor Gaschurn', active: true, sortOrder: 1 });
-  seedDoc('weapons', 'W2', { code: 'W2', label: 'W2 – Salutgewehr K98', serial: 'DEMO-8842', category: 'Kat. C', location: 'Tresor Gaschurn', active: true, sortOrder: 2 });
-  seedDoc('weapons', 'W3', { code: 'W3', label: 'W3 – Salutgewehr Steyr M95', serial: 'DEMO-9104', category: 'Kat. C', location: 'Tresor Gaschurn', active: true, sortOrder: 3 });
-  seedDoc('weapon_log', 'wl_demo_1', {
-    id: 'wl_demo_1',
-    weapons: ['W1 – Salutgewehr K98', 'W2 – Salutgewehr K98'],
-    collectorStr: 'Heimo Stocker (+ Thomas Wachter)',
-    primaryPerson: 'Heimo Stocker',
-    secondaryPerson: 'Thomas Wachter',
-    occasion: 'Ausrückung',
-    location: 'Gaschurn',
-    status: 'Zurückgebracht',
-    issueTime: fmtAT(offsetDate(-14)) + ', 09:30 Uhr',
-    returnTime: fmtAT(offsetDate(-14)) + ', 13:15 Uhr',
-    createdAt: tsDaysAgo(14, 0)
-  });
+    // --- SEED: 2 Firmen-Rechnungen (1 open, 1 paid with tip & green Bezahlt stamp) ---
+    seedDoc('tally_billings', 'inv_1', {
+      invoiceNum: 'RE-DEMO-2026-01',
+      date: fmtAT(offsetDate(-2)),
+      recipientName: 'Musterfirma Bergbahnen GmbH',
+      recipientAttn: 'z.Hd. Team Betriebsausflug',
+      recipientAddress: 'Musterstraße 14',
+      recipientZipCity: '6793 Musterort',
+      customerEmail: 'buero@musterfirma.example',
+      bookedBy: 'Max Mustermann',
+      openedBy: 'Max Mustermann',
+      servedBy: 'Erika Musterfrau',
+      cashier: 'Max Mustermann',
+      items: [
+        { id: 'luftgewehr', label: 'Luftgewehrschießen (Erwachsene)', qty: 12, price: 8.00, sum: 96.00 },
+        { id: 'bier', label: 'Bier 0,33 l', qty: 18, price: 3.50, sum: 63.00 },
+        { id: 'hauswuerste', label: 'Paar Hauswürste', qty: 8, price: 7.50, sum: 60.00 }
+      ],
+      tipAmount: 0,
+      total: 219.00,
+      type: 'rechnung',
+      paid: false,
+      paidDate: '',
+      paidMarkedBy: '',
+      createdAt: tsDaysAgo(2, 0)
+    });
+    seedDoc('tally_billings', 'inv_2', {
+      invoiceNum: 'RE-DEMO-2026-02',
+      date: fmtAT(offsetDate(-8)),
+      recipientName: 'Beispiel Holzbau e.U.',
+      recipientAttn: 'GF Max Beispiel',
+      recipientAddress: 'Beispielweg 22',
+      recipientZipCity: '6794 Musterdorf',
+      customerEmail: 'office@beispiel-holzbau.example',
+      bookedBy: 'Erika Musterfrau',
+      openedBy: 'Erika Musterfrau',
+      servedBy: 'Anna Demo',
+      cashier: 'Erika Musterfrau',
+      items: [
+        { id: 'sekt_flasche', label: 'Sekt 0,75 l (Flasche)', qty: 2, price: 25.00, sum: 50.00 },
+        { id: 'wienerle', label: 'Paar Wienerle', qty: 10, price: 7.00, sum: 70.00 },
+        { id: 'limo', label: 'Limo 0,3 l', qty: 10, price: 3.00, sum: 30.00 }
+      ],
+      tipAmount: 10.00,
+      total: 150.00,
+      type: 'rechnung',
+      paid: true,
+      paidDate: fmtAT(offsetDate(-5)),
+      paidMarkedBy: 'Max Mustermann',
+      signedAt: fmtAT(offsetDate(-8)) + ', 21:15 Uhr',
+      createdAt: tsDaysAgo(8, 0)
+    });
 
-  // --- SEED: 5 Club Chat Messages + Reactions ---
-  seedDoc('club_chat', 'chat_1', {
-    sender: 'Simon Schweighofer',
-    senderRole: 'obmann',
-    text: 'JHV-Vorführung: Probiert gerne alle Tabs aus – Schankbuch, 3D-Raumplan, Waffenbuch & Dienstplan laufen 100 % lokal!',
-    time: '17:50 Uhr',
-    reactions: { '👍': ['Heimo Stocker', 'Karin Stocker', 'Sabrina Kinzl', 'Julia Dönz'], '🎉': ['Andreas Mangeng'] },
-    createdAt: tsDaysAgo(0, -3)
-  });
-  seedDoc('club_chat', 'chat_2', {
-    sender: 'Karin Stocker',
-    senderRole: 'admin',
-    text: 'Tisch 2 und Tisch 5 sind im 3D-Raumplan bereits offen – einfach antippen zum Anschauen.',
-    time: '18:10 Uhr',
-    reactions: { '🍺': ['Simon Schweighofer', 'Lukas Ganahl'] },
-    createdAt: tsDaysAgo(0, -2)
-  });
-  seedDoc('club_chat', 'chat_3', {
-    sender: 'Heimo Stocker',
-    senderRole: 'admin',
-    text: 'Salutwaffen W1–W3 sind gereinigt und sicher im Tresor verwahrt. QR-Scan ist im Waffenbuch vorführbereit.',
-    time: '18:32 Uhr',
-    reactions: { '✅': ['Simon Schweighofer', 'Thomas Wachter'] },
-    createdAt: tsDaysAgo(0, -1)
-  });
-  seedDoc('club_chat', 'chat_4', {
-    sender: 'Julia Dönz',
-    senderRole: 'member',
-    text: 'Kellner-Modus auf dem Handy läuft super – gerade die Bestellung für Tisch 5 an die Theke geschickt!',
-    time: '18:55 Uhr',
-    reactions: { '🔥': ['Karin Stocker', 'Petra Pfeifer'] },
-    createdAt: tsDaysAgo(0, 0)
-  });
-  seedDoc('club_chat', 'chat_5', {
-    sender: 'Andreas Mangeng',
-    senderRole: 'member',
-    text: 'Bis später beim Schießabend, ich bringe gute Laune mit!',
-    time: '19:02 Uhr',
-    reactions: { '👏': ['Simon Schweighofer', 'Markus Tschofen'] },
-    createdAt: DemoTimestamp.now()
-  });
+    // --- SEED: 3 Salutwaffen Kat. C + 1 historic weapon_log ---
+    seedDoc('weapons', 'W1', { code: 'W1', label: 'W1 – Salutgewehr K98 (Demo)', serial: 'DEMO-8841', category: 'Kat. C', location: 'Tresor Demo', active: true, sortOrder: 1 });
+    seedDoc('weapons', 'W2', { code: 'W2', label: 'W2 – Salutgewehr K98 (Demo)', serial: 'DEMO-8842', category: 'Kat. C', location: 'Tresor Demo', active: true, sortOrder: 2 });
+    seedDoc('weapons', 'W3', { code: 'W3', label: 'W3 – Salutgewehr Steyr M95 (Demo)', serial: 'DEMO-9104', category: 'Kat. C', location: 'Tresor Demo', active: true, sortOrder: 3 });
+    seedDoc('weapon_log', 'wl_demo_1', {
+      id: 'wl_demo_1',
+      weapons: ['W1 – Salutgewehr K98 (Demo)', 'W2 – Salutgewehr K98 (Demo)'],
+      collectorStr: 'Erika Musterfrau (+ Thomas Test)',
+      primaryPerson: 'Erika Musterfrau',
+      secondaryPerson: 'Thomas Test',
+      occasion: 'Ausrückung',
+      location: 'Gaschurn (Demo)',
+      status: 'Zurückgebracht',
+      issueTime: fmtAT(offsetDate(-14)) + ', 09:30 Uhr',
+      returnTime: fmtAT(offsetDate(-14)) + ', 13:15 Uhr',
+      createdAt: tsDaysAgo(14, 0)
+    });
 
-  // --- SEED: 2 Audit Logs ---
-  seedDoc('audit_logs', 'audit_1', {
-    action: 'JHV-Demo gestartet',
-    user: 'Simon Schweighofer',
-    details: 'Lokale In-Memory-Vorführung ohne Live-Datenbank initialisiert.',
-    createdAt: tsDaysAgo(0, -1)
-  });
-  seedDoc('audit_logs', 'audit_2', {
-    action: 'Lagerbestand geprüft',
-    user: 'Simon Schweighofer',
-    details: 'Bier: 64, Limo: 36, Hauswürste: 28, Wienerle: 22',
-    createdAt: tsDaysAgo(0, -2)
-  });
+    // --- SEED: 5 Club Chat Messages + Reactions ---
+    seedDoc('club_chat', 'chat_1', {
+      sender: 'Max Mustermann',
+      senderRole: 'obmann',
+      text: 'Demo-Vorführung: Probiert gerne alle Tabs aus – Schankbuch, 3D-Raumplan, Waffenbuch & Dienstplan speichern nur lokal (sv_demo_).',
+      time: '17:50 Uhr',
+      reactions: { '👍': ['Erika Musterfrau', 'Anna Demo', 'Lukas Beispiel', 'Julia Beispiel'], '🎉': ['Thomas Test'] },
+      createdAt: tsDaysAgo(0, -3)
+    });
+    seedDoc('club_chat', 'chat_2', {
+      sender: 'Erika Musterfrau',
+      senderRole: 'admin',
+      text: 'Tisch 2 und Tisch 5 sind im 3D-Raumplan bereits offen – einfach antippen zum Anschauen.',
+      time: '18:10 Uhr',
+      reactions: { '🍺': ['Max Mustermann', 'Lukas Beispiel'] },
+      createdAt: tsDaysAgo(0, -2)
+    });
+    seedDoc('club_chat', 'chat_3', {
+      sender: 'Thomas Test',
+      senderRole: 'admin',
+      text: 'Salutwaffen W1–W3 sind gereinigt und sicher im Tresor verwahrt. QR-Scan lässt sich im Waffenbuch per Klick simulieren.',
+      time: '18:32 Uhr',
+      reactions: { '✅': ['Max Mustermann', 'Martin Tester'] },
+      createdAt: tsDaysAgo(0, -1)
+    });
+    seedDoc('club_chat', 'chat_4', {
+      sender: 'Julia Beispiel',
+      senderRole: 'member',
+      text: 'Kellner-Modus auf dem Handy läuft super – gerade die Bestellung für Tisch 5 an die Theke geschickt!',
+      time: '18:55 Uhr',
+      reactions: { '🔥': ['Erika Musterfrau', 'Petra Demo'] },
+      createdAt: tsDaysAgo(0, 0)
+    });
+    seedDoc('club_chat', 'chat_5', {
+      sender: 'Lukas Beispiel',
+      senderRole: 'member',
+      text: 'Bis später beim Schießabend, ich bringe gute Laune mit!',
+      time: '19:02 Uhr',
+      reactions: { '👏': ['Max Mustermann', 'Markus Test'] },
+      createdAt: DemoTimestamp.now()
+    });
 
-  // Pre-seed localStorage so the app always boots cleanly unlocked as Simon Schweighofer
+    // --- SEED: 2 Audit Logs ---
+    seedDoc('audit_logs', 'audit_1', {
+      action: 'Demo-Version gestartet',
+      user: 'Max Mustermann',
+      details: 'Lokaler Browser-Speicher (sv_demo_) ohne Verbindung zur echten Datenbank initialisiert.',
+      createdAt: tsDaysAgo(0, -1)
+    });
+    seedDoc('audit_logs', 'audit_2', {
+      action: 'Lagerbestand geprüft',
+      user: 'Max Mustermann',
+      details: 'Bier: 64, Limo: 36, Hauswürste: 28, Wienerle: 22',
+      createdAt: tsDaysAgo(0, -2)
+    });
+
+    _persistDisabledDuringSeed = false;
+    persistDemoStore();
+  }
+
+  // Load existing sv_demo_ data from localStorage, or seed fresh example data
+  if (!loadPersistedDemoStore()) {
+    seedAllSvDemoData();
+  }
+
+  window.resetSvDemoData = async function() {
+    const doReset = () => {
+      try {
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(SV_DEMO_PREFIX)) keysToRemove.push(k);
+        }
+        keysToRemove.forEach(k => localStorage.removeItem(k));
+        localStorage.setItem(SV_DEMO_PREFIX + 'member_name', DEMO_MEMBER_NAME);
+        localStorage.setItem(SV_DEMO_PREFIX + 'unlocked', '1');
+        localStorage.setItem(SV_DEMO_PREFIX + 'extra_tables', '1');
+        localStorage.setItem(SV_DEMO_PREFIX + 'role', 'bar_admin');
+        localStorage.setItem('kbsv_member_name', DEMO_MEMBER_NAME);
+        localStorage.setItem('kb_sv_member_name', DEMO_MEMBER_NAME);
+        localStorage.setItem('kb_sv_unlocked', '1');
+        localStorage.setItem('kb_sv_extra_tables', '1');
+        localStorage.setItem('kb_sv_is_board_device', '1');
+        localStorage.removeItem('kb_sv_kiosk_schank');
+        localStorage.removeItem('bar_waiter_override');
+      } catch (e) {}
+      seedAllSvDemoData();
+      try {
+        if (typeof showPushStatusToast === 'function') {
+          showPushStatusToast(true, '🔄 Demo-Daten wurden auf den Ausgangszustand zurückgesetzt!');
+        }
+      } catch (e) {}
+      setTimeout(() => {
+        try { window.location.reload(); } catch (e) {}
+      }, 450);
+    };
+    if (typeof showClubConfirm === 'function') {
+      const confirmed = await showClubConfirm({
+        icon: '🔄',
+        tone: 'warning',
+        title: 'Demo-Daten zurücksetzen?',
+        htmlMessage: 'Möchtest du wirklich alle lokal gespeicherten Test-Eingaben (<code>sv_demo_</code>) löschen und den sauberen Ausgangszustand wiederherstellen?',
+        confirmLabel: 'Ja, zurücksetzen',
+        cancelLabel: 'Abbrechen'
+      });
+      if (confirmed) doReset();
+    } else {
+      doReset();
+    }
+  };
+
+  // Pre-seed localStorage keys under sv_demo_ (plus app-internal mirror keys) so the demo starts cleanly unlocked
   try {
-    localStorage.setItem('kbsv_member_name', DEMO_MEMBER_NAME);
-    localStorage.setItem('kb_sv_member_name', DEMO_MEMBER_NAME);
+    if (!localStorage.getItem(SV_DEMO_PREFIX + 'member_name')) {
+      localStorage.setItem(SV_DEMO_PREFIX + 'member_name', DEMO_MEMBER_NAME);
+    }
+    if (!localStorage.getItem(SV_DEMO_PREFIX + 'extra_tables')) {
+      localStorage.setItem(SV_DEMO_PREFIX + 'extra_tables', '1');
+    }
+    if (!localStorage.getItem(SV_DEMO_PREFIX + 'unlocked')) {
+      localStorage.setItem(SV_DEMO_PREFIX + 'unlocked', '1');
+    }
+    localStorage.setItem(SV_DEMO_PREFIX + 'demo_pin', SV_DEMO_PIN);
+    const activeDemoName = localStorage.getItem(SV_DEMO_PREFIX + 'member_name') || DEMO_MEMBER_NAME;
+    localStorage.setItem('kbsv_member_name', activeDemoName);
+    localStorage.setItem('kb_sv_member_name', activeDemoName);
     localStorage.setItem('kb_sv_unlocked', '1');
-    localStorage.setItem('kb_sv_extra_tables', '1');
+    localStorage.setItem('kb_sv_extra_tables', localStorage.getItem(SV_DEMO_PREFIX + 'extra_tables') || '1');
     localStorage.setItem('kb_sv_is_board_device', '1');
     localStorage.removeItem('kb_sv_kiosk_schank');
     localStorage.removeItem('bar_waiter_override');
@@ -1552,24 +1667,24 @@ html.schank-kiosk-mode #page-drinks>.glass-card.glass-card-blue>.card-title.scha
     left: 0;
     right: 0;
     z-index: 99990;
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #7f1d1d 100%);
-    color: #f8fafc;
-    border-bottom: 2px solid #f59e0b;
-    padding: 7px 12px;
+    background: linear-gradient(135deg, #0d3b46 0%, #072229 100%);
+    color: #ffffff;
+    border-bottom: 2.5px solid #f3c677;
+    padding: 8px 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px 12px;
     flex-wrap: wrap;
-    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.28);
+    box-shadow: 0 5px 18px rgba(7, 34, 41, 0.34);
     font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
   }
   #jhv-demo-top-banner .jhv-banner-label {
-    font-size: 0.74rem;
+    font-size: 0.75rem;
     font-weight: 800;
     letter-spacing: 0.015em;
-    color: #fef3c7;
-    line-height: 1.25;
+    color: #f3c677;
+    line-height: 1.3;
   }
   #jhv-demo-top-banner .jhv-role-btns {
     display: flex;
@@ -1579,8 +1694,8 @@ html.schank-kiosk-mode #page-drinks>.glass-card.glass-card-blue>.card-title.scha
   }
   #jhv-demo-top-banner .jhv-role-btn {
     appearance: none;
-    border: 1.5px solid rgba(255, 255, 255, 0.28);
-    background: rgba(255, 255, 255, 0.12);
+    border: 1.5px solid rgba(243, 198, 119, 0.45);
+    background: rgba(255, 255, 255, 0.1);
     color: #ffffff;
     font-family: inherit;
     font-size: 0.72rem;
@@ -1593,31 +1708,54 @@ html.schank-kiosk-mode #page-drinks>.glass-card.glass-card-blue>.card-title.scha
     transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease;
   }
   #jhv-demo-top-banner .jhv-role-btn:hover {
-    background: rgba(255, 255, 255, 0.22);
+    background: rgba(243, 198, 119, 0.22);
+    border-color: #f3c677;
   }
   #jhv-demo-top-banner .jhv-role-btn:active {
     transform: scale(0.96);
   }
   #jhv-demo-top-banner .jhv-role-btn.is-active {
-    background: #f59e0b;
-    color: #0f172a;
-    border-color: #fef08a;
-    box-shadow: 0 2px 10px rgba(245, 158, 11, 0.42);
+    background: linear-gradient(135deg, #f3c677 0%, #e09f3e 100%);
+    color: #072229;
+    border-color: #fef3c7;
+    box-shadow: 0 2px 10px rgba(243, 198, 119, 0.42);
+  }
+  #jhv-demo-top-banner .jhv-reset-btn {
+    appearance: none;
+    border: 1.5px solid #f3c677;
+    background: rgba(243, 198, 119, 0.14);
+    color: #fef3c7;
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    line-height: 1.15;
+    white-space: nowrap;
+    transition: transform 0.1s ease, background-color 0.15s ease;
+  }
+  #jhv-demo-top-banner .jhv-reset-btn:hover {
+    background: rgba(243, 198, 119, 0.28);
+  }
+  #jhv-demo-top-banner .jhv-reset-btn:active {
+    transform: scale(0.96);
   }
   @media (max-width: 640px) {
-    #jhv-demo-top-banner { padding: 6px 8px; gap: 6px; justify-content: center; text-align: center; }
-    #jhv-demo-top-banner .jhv-banner-label { font-size: 0.67rem; width: 100%; }
-    #jhv-demo-top-banner .jhv-role-btn { font-size: 0.68rem; padding: 4px 8px; }
+    #jhv-demo-top-banner { padding: 7px 8px; gap: 6px; justify-content: center; text-align: center; }
+    #jhv-demo-top-banner .jhv-banner-label { font-size: 0.68rem; width: 100%; }
+    #jhv-demo-top-banner .jhv-role-btn, #jhv-demo-top-banner .jhv-reset-btn { font-size: 0.68rem; padding: 4px 8px; }
   }
 </style>
 </head>
 <body class="jhv-demo-mode">
-<div id="jhv-demo-top-banner" role="region" aria-label="JHV Demo Rollenwechsel">
-  <span class="jhv-banner-label">🎭 JHV-VORFÜHR-DEMO · Komplett getrennt von der Live-App (keine echten Vereinsdaten)</span>
+<div id="jhv-demo-top-banner" role="region" aria-label="Demo-Hinweis und Steuerung">
+  <span class="jhv-banner-label">🧪 DEMO-VERSION · Unverbindliche Test- &amp; Vorführansicht (alle Eingaben werden nur lokal gespeichert)</span>
   <div class="jhv-role-btns">
     <button type="button" id="jhv-role-btn-member" class="jhv-role-btn" onclick="setJhvDemoRoleMode('member')">👤 Mitglied</button>
     <button type="button" id="jhv-role-btn-waiter" class="jhv-role-btn" onclick="setJhvDemoRoleMode('waiter')">📱 Kellner</button>
     <button type="button" id="jhv-role-btn-bar_admin" class="jhv-role-btn is-active" onclick="setJhvDemoRoleMode('bar_admin')">🍺 Schank &amp; Admin</button>
+    <button type="button" id="sv-demo-reset-btn" class="jhv-reset-btn" onclick="resetSvDemoData()">🔄 Demo-Daten zurücksetzen</button>
   </div>
 </div>
 <div id="offline-warning-banner" role="alert" style="display: none; position: fixed; top: 0; left: 0; right: 0; z-index: 999999999; background: linear-gradient(135deg, #b91c1c, #d97706); color: #ffffff; border-bottom: 2px solid #fef08a; padding: 10px 16px; text-align: center; font-weight: 800; font-size: 0.86em; line-height: 1.35; box-shadow: 0 6px 20px rgba(185, 28, 28, 0.35);">
@@ -1643,8 +1781,9 @@ Schön, dass du da bist! Hier findest du alle aktuellen Vereins-News, Termine, d
 </div>
 <form onsubmit="verifyClubAccessCode(event)">
 <div class="form-group" style="margin-bottom: 12px;">
+<div style="background: rgba(243, 198, 119, 0.18); border: 1.5px solid #f3c677; color: #fef3c7; border-radius: 10px; padding: 7px 10px; font-size: 0.84rem; font-weight: 800; margin-bottom: 10px;">🧪 Demo-Zugangscode: <span style="font-family: ui-monospace, monospace; letter-spacing: 0.12em; color: #f3c677;">1234</span></div>
 <div class="lock-pin-input-wrap">
-<input type="password" id="club-pin-input" class="lock-pin-input" placeholder="Code eingeben" required autocomplete="off" spellcheck="false" autocapitalize="characters">
+<input type="password" id="club-pin-input" class="lock-pin-input" placeholder="Demo-Code: 1234" required autocomplete="off" spellcheck="false" autocapitalize="characters">
 <button type="button" id="club-pin-eye-btn" class="lock-pin-eye-btn" onclick="toggleClubPinVisibility()" aria-label="Code kurz anzeigen" aria-pressed="false" title="Code kurz anzeigen">👁️</button>
 </div>
 </div>
@@ -20557,6 +20696,14 @@ const errEl = document.getElementById('club-pin-error');
 const submitBtn = document.getElementById('club-pin-submit-btn');
 const trimmedPin = inputEl ? inputEl.value.trim() : "";
 const upperPin = trimmedPin.toUpperCase();
+if (window.__JHV_DEMO_MODE && trimmedPin === '1234') {
+  if (submitBtn) submitBtn.disabled = false;
+  try { localStorage.setItem('sv_demo_unlocked', '1'); } catch (err) {}
+  try { localStorage.setItem('kb_sv_unlocked', '1'); } catch (err) {}
+  try { await unlockClubApp(); } catch (err) {}
+  try { switchTab('news'); } catch (err) {}
+  return;
+}
 if (errEl) {
 delete errEl.dataset.lockoutMsg;
 errEl.style.display = 'none';
@@ -28214,15 +28361,21 @@ window.setJhvDemoRoleMode = function(roleMode, opts) {
   const mode = (roleMode === 'member' || roleMode === 'waiter' || roleMode === 'bar_admin') ? roleMode : 'bar_admin';
   window.__jhvDemoRole = mode;
   try {
-    localStorage.setItem('kbsv_member_name', 'Simon Schweighofer');
-    localStorage.setItem('kb_sv_member_name', 'Simon Schweighofer');
+    localStorage.setItem('sv_demo_role', mode);
+    localStorage.setItem('sv_demo_member_name', 'Max Mustermann');
+    localStorage.setItem('sv_demo_unlocked', '1');
+    localStorage.setItem('sv_demo_extra_tables', '1');
+    localStorage.setItem('kbsv_member_name', 'Max Mustermann');
+    localStorage.setItem('kb_sv_member_name', 'Max Mustermann');
     localStorage.setItem('kb_sv_unlocked', '1');
     localStorage.setItem('kb_sv_extra_tables', '1');
     if (mode === 'waiter') {
       localStorage.setItem('bar_waiter_override', 'true');
+      localStorage.setItem('sv_demo_bar_waiter_override', 'true');
       window.bar_waiter_override = true;
     } else {
       localStorage.removeItem('bar_waiter_override');
+      localStorage.removeItem('sv_demo_bar_waiter_override');
       window.bar_waiter_override = false;
     }
     if (mode === 'bar_admin') {
