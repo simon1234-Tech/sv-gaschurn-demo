@@ -1,0 +1,19 @@
+{
+  "id": "/sv-gaschurn-demo/",
+  "name": "SV Gaschurn-Partenen (Demo)",
+  "short_name": "SV Demo",
+  "description": "Demo- & Testversion der Vereins-App Gaschurn-Partenen",
+  "start_url": "/sv-gaschurn-demo/",
+  "scope": "/sv-gaschurn-demo/",
+  "display": "standalone",
+  "background_color": "#0d3b46",
+  "theme_color": "#0d3b46",
+  "icons": [
+    {
+      "src": "./logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
